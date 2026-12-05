@@ -24,7 +24,7 @@ Show
 
 Type "heddle-tui --from mensch"
 Enter
-Sleep 2500ms
+Sleep 4500ms
 Screenshot "/work/docs/screenshots/tui-inbox.png"
 Sleep 300ms
 

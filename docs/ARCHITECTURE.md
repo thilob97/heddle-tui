@@ -62,7 +62,10 @@ heddle subagents ID --json ─┘                      ▼
 
 - `CLISource.Load` ruft `list`, `inbox`, `roster` und `autopilot status` auf.
   Eine frische Ablage ohne Roster ist kein Fehler: `roster` scheitert dann,
-  die übrigen Daten erscheinen trotzdem.
+  die übrigen Daten erscheinen trotzdem. Team und Fabric fehlen in
+  `list --json`; sie werden wie in der VS-Code-Erweiterung über den exakten
+  Repo-Pfad aus `roster.teams[].repos` ergänzt und tragen Detailkopf, Filter
+  und Board.
 - Die Revision kommt aus Größe und Änderungszeit von
   `<home>/heddle.db` und `heddle.db-wal` (`heddle config show --json`,
   Schlüssel `home`). Jede Sekunde wird verglichen; ändert sich der Stand, lädt

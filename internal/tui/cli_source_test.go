@@ -259,6 +259,76 @@ func TestUpdateMitEchterQuelle(t *testing.T) {
 	}
 }
 
+func TestTeamUndFabricAusRoster(t *testing.T) {
+	client, dir := fakeHeddle(t)
+	writeFixture(t, dir, "list.json", `[
+		{"id":"T-1","title":"Kasse","status":"todo","repo":"/tmp/kasse","updated_at":1,
+		 "waiting":[],"blocked_by":[],"sessions":[],"last_comment":null},
+		{"id":"T-2","title":"Laden","status":"doing","repo":"/tmp/laden","updated_at":2,
+		 "waiting":[],"blocked_by":[],"sessions":[],"last_comment":null},
+		{"id":"T-3","title":"Fremd","status":"todo","repo":"/tmp/fremd","updated_at":3,
+		 "waiting":[],"blocked_by":[],"sessions":[],"last_comment":null}
+	]`)
+	writeFixture(t, dir, "tickets/T-1.json", `{
+		"id":"T-1","title":"Kasse","status":"todo","body":"Text","repo":"/tmp/kasse",
+		"assignee":"zap","created_at":1,"updated_at":1,"comments":[],"sessions":[],
+		"waiting":[],"blocked_by":[]
+	}`)
+	writeFixture(t, dir, "inbox.json", `[]`)
+	writeFixture(t, dir, "roster.json", `{
+		"agents":[],
+		"teams":[
+			{"name":"kasse","fabric":"standard","repos":["/tmp/kasse"],"reviewer":"ada"},
+			{"name":"laden","fabric":"regional","repos":["/tmp/laden"],"reviewer":"ada"}
+		],
+		"fabrics":[{"name":"standard"},{"name":"regional"}]
+	}`)
+	writeFixture(t, dir, "autopilot.json", `{}`)
+
+	source := NewCLISource(client)
+	snapshot, err := source.Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	tickets := snapshot.Index.Tickets
+	if tickets[0].Team != "kasse" || tickets[0].Fabric != "standard" {
+		t.Fatalf("T-1 = Team %q Fabric %q", tickets[0].Team, tickets[0].Fabric)
+	}
+	if tickets[1].Team != "laden" || tickets[1].Fabric != "regional" {
+		t.Fatalf("T-2 = Team %q Fabric %q", tickets[1].Team, tickets[1].Fabric)
+	}
+	if tickets[2].Team != "" || tickets[2].Fabric != "" {
+		t.Fatalf("unbekanntes Repo bekam %q/%q", tickets[2].Team, tickets[2].Fabric)
+	}
+	values := snapshot.Index.Values()
+	if strings.Join(values.Teams, ",") != "kasse,laden" ||
+		strings.Join(values.Fabrics, ",") != "regional,standard" {
+		t.Fatalf("Filterwerte = %+v", values)
+	}
+
+	theme := NewTheme(false)
+	model := NewModel(Options{
+		Source: source, Theme: &theme,
+		Now: func() time.Time { return time.UnixMilli(10_000) },
+	})
+	model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	_, cmd := model.Update(model.loadIndexCmd()())
+	runCommand(t, model, cmd)
+	model.filter.Team = "laden"
+	if got := model.filteredTickets(); len(got) != 1 || got[0].ID != "T-2" {
+		t.Fatalf("Teamfilter = %+v", got)
+	}
+	if got := model.boardTickets("doing"); len(got) != 1 || got[0].ID != "T-2" {
+		t.Fatalf("Board = %+v", got)
+	}
+	model.filter.Team = ""
+	runCommand(t, model, model.openTicket("T-1"))
+	view := model.View()
+	if !strings.Contains(view, "Team kasse") || !strings.Contains(view, "Fabric standard") {
+		t.Fatalf("Detailkopf ohne Team/Fabric:\n%s", view)
+	}
+}
+
 // TestHeddleHelperProcess ist das Ersatz-heddle für die Tests. Er liest die
 // Argumente hinter `--` und antwortet aus dem Fixture-Ordner.
 func TestHeddleHelperProcess(t *testing.T) {

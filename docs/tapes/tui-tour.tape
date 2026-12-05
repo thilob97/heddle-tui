@@ -26,7 +26,7 @@ Show
 
 Type "heddle-tui --from mensch"
 Enter
-Sleep 3000ms
+Sleep 4500ms
 
 Enter
 Sleep 1500ms

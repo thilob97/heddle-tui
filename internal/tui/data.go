@@ -96,6 +96,8 @@ func (s *CLISource) Load(ctx context.Context) (Snapshot, error) {
 				index.Fabrics = append(index.Fabrics, name)
 			}
 		}
+		// `list --json` lässt Team und Fabric leer; sie gehören zum Roster.
+		applyTeams(index.Tickets, roster.Teams)
 	}
 
 	var status autopilotStatus
@@ -192,6 +194,37 @@ func (s *CLISource) homeDir(ctx context.Context) (string, error) {
 	}
 	s.mu.Unlock()
 	return home, err
+}
+
+// applyTeams ergänzt Team und Fabric aus dem Roster. Die CLI lässt beide
+// Felder in `list --json` leer; die Zuordnung läuft wie in der
+// VS-Code-Erweiterung über den exakten Repo-Pfad.
+func applyTeams(tickets []TicketEntry, teams []Team) {
+	for index := range tickets {
+		team, fabric := teamOfRepo(teams, tickets[index].Repo)
+		if tickets[index].Team == "" {
+			tickets[index].Team = team
+		}
+		if tickets[index].Fabric == "" {
+			tickets[index].Fabric = fabric
+		}
+	}
+}
+
+// teamOfRepo liefert Team und Fabric eines Repos; unbekannte Repos bleiben leer.
+func teamOfRepo(teams []Team, repo string) (string, string) {
+	target := strings.TrimSpace(repo)
+	if target == "" {
+		return "", ""
+	}
+	for _, team := range teams {
+		for _, candidate := range team.Repos {
+			if strings.TrimSpace(candidate) == target {
+				return team.Name, team.Fabric
+			}
+		}
+	}
+	return "", ""
 }
 
 // LoadTicket liest ein Ticket über `heddle show ID --json`.
