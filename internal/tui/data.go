@@ -1,21 +1,28 @@
-// Datenzugriff der Oberfläche. Gelesen wird ausschließlich aus den
-// Lesemodellen der Ablage, ohne Sperre und ohne Schreibzugriff.
+// Datenzugriff der Oberfläche. Gelesen wird ausschließlich über die
+// heddle-CLI; die Ablage wird nie direkt geöffnet. Änderungen erkennt die
+// Oberfläche am Stand von heddle.db und heddle.db-wal.
 package tui
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
-	"github.com/thilob97/heddle/internal/store"
+	"github.com/thilob97/heddle-tui/internal/heddle"
 )
 
-// ErrTicketNotFound meldet ein fehlendes Ticket-Lesemodell.
+// ErrTicketNotFound meldet ein fehlendes Ticket.
 var ErrTicketNotFound = errors.New("Ticket nicht gefunden")
 
-// Snapshot ist ein gelesener Stand von `index` samt Revision.
+// safetyPoll ist der längste Abstand zwischen zwei vollständigen Reloads.
+const safetyPoll = 10 * time.Second
+
+// Snapshot ist ein gelesener Stand von `list` und `inbox` samt Revision.
 type Snapshot struct {
 	Index Index
 	Rev   int64
@@ -29,69 +36,185 @@ type Source interface {
 	Close() error
 }
 
-// StoreSource liest aus einer geöffneten heddle-Datenbank. Die Verbindung
-// gehört dem Aufrufer; Close schließt sie.
-type StoreSource struct {
-	db *store.DB
+// CLISource liest über `heddle list`, `inbox`, `roster`, `show` und `diff`.
+type CLISource struct {
+	client *heddle.Client
+	now    func() time.Time
+
+	mu        sync.Mutex
+	rev       int64
+	lastStamp string
+	lastLoad  time.Time
+	home      string
 }
 
-// NewStoreSource bindet eine offene Datenbank.
-func NewStoreSource(db *store.DB) *StoreSource { return &StoreSource{db: db} }
-
-// DB liefert die zugrunde liegende Ablage (für spätere Ansichten, die
-// vorhandene Lesefunktionen direkt aufrufen).
-func (s *StoreSource) DB() *store.DB { return s.db }
-
-// Load liest `read_models.index` und `meta.rev` in einem Zug. Eine frische
-// Ablage ohne Index ergibt einen leeren Stand statt eines Fehlers.
-func (s *StoreSource) Load(ctx context.Context) (Snapshot, error) {
-	snapshot := Snapshot{}
-	rev, err := s.Rev(ctx)
-	if err != nil {
-		return snapshot, err
-	}
-	snapshot.Rev = rev
-
-	var text string
-	err = s.db.SQL.QueryRowContext(ctx,
-		"SELECT value FROM read_models WHERE key=?", store.ReadModelKeyIndex).Scan(&text)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return snapshot, nil
-	case err != nil:
-		return snapshot, fmt.Errorf("Index-Lesemodell: %w", err)
-	}
-	if err := json.Unmarshal([]byte(text), &snapshot.Index); err != nil {
-		return snapshot, fmt.Errorf("Index-Lesemodell ist kein gültiges JSON: %w", err)
-	}
-	return snapshot, nil
+// NewCLISource bindet die heddle-CLI.
+func NewCLISource(client *heddle.Client) *CLISource {
+	return &CLISource{client: client, now: time.Now, lastLoad: time.Now()}
 }
 
-// Rev liest `meta.rev`.
-func (s *StoreSource) Rev(ctx context.Context) (int64, error) {
+// rosterPayload ist die Ausgabe von `heddle roster --json`.
+type rosterPayload struct {
+	Agents  []RosterAgent `json:"agents"`
+	Teams   []Team        `json:"teams"`
+	Fabrics []struct {
+		Name string `json:"name"`
+	} `json:"fabrics"`
+}
+
+// configPayload ist die Ausgabe von `heddle config show --json`.
+type configPayload struct {
+	Values []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	} `json:"values"`
+}
+
+// Load liest Tickets, Posteingang und Roster über die CLI.
+func (s *CLISource) Load(ctx context.Context) (Snapshot, error) {
+	// Der Stand vor dem Lesen bleibt die Vergleichsbasis: Änderungen während
+	// des Lesens erkennt der nächste Tick und lädt erneut.
+	stamp, _ := s.databaseStamp(ctx)
+
+	var tickets []TicketEntry
+	if err := s.client.JSON(ctx, &tickets, "list", "--json"); err != nil {
+		return Snapshot{}, err
+	}
+	var inbox []InboxEntry
+	if err := s.client.JSON(ctx, &inbox, "inbox", "--json"); err != nil {
+		return Snapshot{}, err
+	}
+	index := Index{Tickets: tickets, Inbox: inbox}
+
+	var roster rosterPayload
+	// Eine frische Ablage ohne Roster ist kein Fehler; `roster` meldet ihn.
+	if err := s.client.JSON(ctx, &roster, "roster", "--json"); err == nil {
+		index.Roster = roster.Agents
+		index.Teams = roster.Teams
+		for _, fabric := range roster.Fabrics {
+			if name := strings.TrimSpace(fabric.Name); name != "" {
+				index.Fabrics = append(index.Fabrics, name)
+			}
+		}
+	}
+
+	var status autopilotStatus
+	if err := s.client.JSON(ctx, &status, "autopilot", "status", "--json"); err == nil {
+		index.Paused = status.State == "paused"
+	}
+
+	s.mu.Lock()
+	s.lastStamp = stamp
+	s.lastLoad = s.now()
+	if s.rev == 0 {
+		s.rev = 1
+	}
+	rev := s.rev
+	s.mu.Unlock()
+	return Snapshot{Index: index, Rev: rev}, nil
+}
+
+// Rev liefert eine bei jeder Änderung steigende Revision. Grundlage sind
+// Größe und Änderungszeit von heddle.db und heddle.db-wal; spätestens nach
+// zehn Sekunden erzwingt ein Sicherheitslauf ein Neuladen.
+func (s *CLISource) Rev(ctx context.Context) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	return s.db.MetaRevision()
+	stamp, _ := s.databaseStamp(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	if stamp != s.lastStamp {
+		s.lastStamp = stamp
+		changed = true
+	}
+	if s.now().Sub(s.lastLoad) >= safetyPoll {
+		changed = true
+		s.lastLoad = s.now()
+	}
+	if changed {
+		s.rev++
+		if s.rev == 0 {
+			s.rev = 1
+		}
+	}
+	return s.rev, nil
 }
 
-// LoadTicket liest das Lesemodell `ticket:<id>`.
-func (s *StoreSource) LoadTicket(ctx context.Context, id string) (*TicketDetail, error) {
-	var text string
-	err := s.db.SQL.QueryRowContext(ctx,
-		"SELECT value FROM read_models WHERE key=?", "ticket:"+id).Scan(&text)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrTicketNotFound
-	}
+// databaseStamp fasst Größe und Änderungszeit der Ablagedateien zusammen.
+func (s *CLISource) databaseStamp(ctx context.Context) (string, error) {
+	home, err := s.homeDir(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("Ticket-Lesemodell %s: %w", id, err)
+		return "", err
 	}
+	var parts []string
+	for _, name := range []string{"heddle.db", "heddle.db-wal"} {
+		info, err := os.Stat(filepath.Join(home, name))
+		if errors.Is(err, os.ErrNotExist) {
+			parts = append(parts, name+"=fehlt")
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, fmt.Sprintf("%s=%d:%d", name, info.Size(), info.ModTime().UnixNano()))
+	}
+	return strings.Join(parts, "|"), nil
+}
+
+// homeDir liest den Ablageordner aus `heddle config show --json`.
+func (s *CLISource) homeDir(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	if s.home != "" {
+		home := s.home
+		s.mu.Unlock()
+		return home, nil
+	}
+	s.mu.Unlock()
+	var config configPayload
+	err := s.client.JSON(ctx, &config, "config", "show", "--json")
+	home := ""
+	if err == nil {
+		for _, value := range config.Values {
+			if value.Key == "home" {
+				home = strings.TrimSpace(value.Value)
+				break
+			}
+		}
+		if home == "" {
+			err = errors.New("config show nennt keinen Ablageordner (home)")
+		}
+	}
+	s.mu.Lock()
+	if err == nil {
+		s.home = home
+	}
+	s.mu.Unlock()
+	return home, err
+}
+
+// LoadTicket liest ein Ticket über `heddle show ID --json`.
+func (s *CLISource) LoadTicket(ctx context.Context, id string) (*TicketDetail, error) {
 	var ticket TicketDetail
-	if err := json.Unmarshal([]byte(text), &ticket); err != nil {
-		return nil, fmt.Errorf("Ticket-Lesemodell %s ist kein gültiges JSON: %w", id, err)
+	if err := s.client.JSON(ctx, &ticket, "show", id, "--json"); err != nil {
+		var call *heddle.Error
+		if errors.As(err, &call) && strings.Contains(call.Stderr, "gibt es nicht") {
+			return nil, ErrTicketNotFound
+		}
+		return nil, err
 	}
 	return &ticket, nil
 }
 
-// Close schließt die Datenbankverbindung.
-func (s *StoreSource) Close() error { return s.db.Close() }
+// Close gibt es nichts zu schließen; die CLI hält keine Verbindung.
+func (s *CLISource) Close() error { return nil }
+
+// Catalog liest den Befehlskatalog aus `heddle commands --json`.
+func LoadCatalog(ctx context.Context, client *heddle.Client) ([]CatalogEntry, error) {
+	var entries []CatalogEntry
+	if err := client.JSON(ctx, &entries, "commands", "--json"); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}

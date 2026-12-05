@@ -96,8 +96,12 @@ func newTestModel(t *testing.T) (*Model, *fakeSource, *fakeExecutor, *testModel)
 	state := &testModel{now: time.UnixMilli(10_000)}
 	theme := NewTheme(false)
 	model := NewModel(Options{
-		Source:       source,
-		Executor:     executor,
+		Source:   source,
+		Executor: executor,
+		Catalog: []CatalogEntry{
+			{Path: []string{"autopilot", "status"}, Help: "Autopilot-Status"},
+			{Path: []string{"accept"}, Help: "Abnahme", Danger: true},
+		},
 		Theme:        &theme,
 		Now:          func() time.Time { return state.now },
 		PollInterval: time.Hour,

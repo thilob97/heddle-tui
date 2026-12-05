@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/thilob97/heddle/internal/subagents"
 )
 
 func (m *Model) sectionTitle(text string) string {
@@ -324,15 +322,12 @@ func (m *Model) eventLine(event EventItem) string {
 
 func (m *Model) sessionsSection(ticket *TicketDetail) []string {
 	lines := []string{"", m.sectionTitle("Sitzungen")}
-	trees := map[string][]*subagents.Node{}
+	trees := map[string][]*SubagentNode{}
 	rendered := map[string]bool{}
 	if m.detail != nil && m.detail.Extras != nil {
 		for _, entry := range m.detail.Extras.Sessions {
 			if entry.Session != "" {
 				trees[entry.Session] = entry.Subagents
-			}
-			if entry.Address != "" {
-				trees[entry.Address] = entry.Subagents
 			}
 		}
 	}
@@ -354,7 +349,7 @@ func (m *Model) sessionsSection(ticket *TicketDetail) []string {
 	}
 	if m.detail != nil && m.detail.Extras != nil {
 		for _, entry := range m.detail.Extras.Sessions {
-			if rendered[entry.Session] || rendered[entry.Address] {
+			if rendered[entry.Session] {
 				continue
 			}
 			lines = append(lines, m.entryLine(entry))
@@ -377,7 +372,7 @@ func (m *Model) hasExtrasSessions() bool {
 }
 
 // entryLine beschreibt eine laufende Sitzung aus dem subagents-Paket.
-func (m *Model) entryLine(entry subagents.Entry) string {
+func (m *Model) entryLine(entry SubagentEntry) string {
 	agent := entry.Agent
 	if agent == "" {
 		agent = "—"
@@ -416,17 +411,17 @@ func (m *Model) sessionLine(session Session) string {
 	return line
 }
 
-func (m *Model) subagentLines(nodes []*subagents.Node, indent string) []string {
+func (m *Model) subagentLines(nodes []*SubagentNode, indent string) []string {
 	lines := []string{}
 	for _, node := range nodes {
 		status := node.Status
 		color := m.theme.Muted
 		switch status {
-		case subagents.StatusRunning:
+		case SubagentStatusRunning:
 			color = m.theme.Accent
-		case subagents.StatusDone:
+		case SubagentStatusDone:
 			color = m.theme.Success
-		case subagents.StatusFailed:
+		case SubagentStatusFailed:
 			color = m.theme.Danger
 		}
 		line := indent + m.theme.Style(color).Render("● ") + m.theme.Base().Render(node.Name) +
@@ -448,24 +443,12 @@ func (m *Model) subagentLines(nodes []*subagents.Node, indent string) []string {
 }
 
 func (m *Model) attachmentsSection(ticket *TicketDetail) []string {
-	attachments := ticket.Attachments
-	if m.detail != nil && m.detail.Extras != nil && len(m.detail.Extras.Attachments) > 0 {
-		attachments = nil
-	}
 	lines := []string{}
-	if len(attachments) == 0 {
-		if m.detail != nil && m.detail.Extras != nil {
-			for _, item := range m.detail.Extras.Attachments {
-				lines = append(lines, m.attachmentLine(item.Name, item.Path, item.Exists))
-			}
-		}
-		if len(lines) == 0 {
-			return nil
-		}
-	} else {
-		for _, item := range attachments {
-			lines = append(lines, m.attachmentLine(item.Name, item.Path, fileExists(item.Path)))
-		}
+	for _, item := range ticket.Attachments {
+		lines = append(lines, m.attachmentLine(item.Name, item.Path, fileExists(item.Path)))
+	}
+	if len(lines) == 0 {
+		return nil
 	}
 	head := []string{"", m.sectionTitle("Anhänge") + m.theme.Dim().Render("   o öffnet die Liste")}
 	return append(head, lines...)

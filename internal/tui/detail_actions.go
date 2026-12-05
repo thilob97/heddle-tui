@@ -277,21 +277,14 @@ func (m *Model) openDiffOverlay() {
 
 func (m *Model) openAttachmentOverlay() {
 	options := []overlayOption{}
-	if m.detail.Extras != nil {
-		for _, item := range m.detail.Extras.Attachments {
+	if m.detail.Ticket != nil {
+		for _, item := range m.detail.Ticket.Attachments {
 			label := item.Name
-			if !item.Exists {
+			if !fileExists(m.resolveAttachmentPath(item.Path)) {
 				label += "  (fehlt)"
 			}
 			label += "  " + shortPathOrEmpty(item.Path)
 			options = append(options, overlayOption{label: label, value: item.Path})
-		}
-	}
-	if len(options) == 0 && m.detail.Ticket != nil {
-		for _, item := range m.detail.Ticket.Attachments {
-			options = append(options, overlayOption{
-				label: item.Name + "  " + shortPathOrEmpty(item.Path), value: item.Path,
-			})
 		}
 	}
 	if len(options) == 0 {

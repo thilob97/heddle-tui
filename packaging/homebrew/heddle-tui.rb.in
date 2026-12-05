@@ -1,0 +1,54 @@
+# Erzeugt von scripts/update-formula.sh im heddle-tui-Repo (Vorlage:
+# packaging/homebrew/heddle-tui.rb.in). Nicht von Hand ändern.
+
+class HeddleTui < Formula
+  desc "Terminal UI for heddle"
+  homepage "https://github.com/thilob97/heddle-tui"
+  version "@@VERSION@@"
+  license "MIT"
+
+  depends_on "heddle"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/thilob97/heddle-tui/releases/download/@@TAG@@/" \
+          "heddle-tui_@@TAG@@_darwin_arm64.tar.gz"
+      sha256 "@@SHA256_DARWIN_ARM64@@"
+    end
+
+    on_intel do
+      url "https://github.com/thilob97/heddle-tui/releases/download/@@TAG@@/" \
+          "heddle-tui_@@TAG@@_darwin_amd64.tar.gz"
+      sha256 "@@SHA256_DARWIN_AMD64@@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/thilob97/heddle-tui/releases/download/@@TAG@@/" \
+          "heddle-tui_@@TAG@@_linux_arm64.tar.gz"
+      sha256 "@@SHA256_LINUX_ARM64@@"
+    end
+
+    on_intel do
+      url "https://github.com/thilob97/heddle-tui/releases/download/@@TAG@@/" \
+          "heddle-tui_@@TAG@@_linux_amd64.tar.gz"
+      sha256 "@@SHA256_LINUX_AMD64@@"
+    end
+  end
+
+  def install
+    bin.install "heddle-tui"
+  end
+
+  def caveats
+    <<~EOS
+      heddle-tui liest und schreibt nur über die heddle-CLI:
+        heddle --version   # benötigt mindestens v0.8.0
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/heddle-tui --version")
+  end
+end

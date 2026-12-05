@@ -293,7 +293,7 @@ func (m *Model) ticketMainCacheKey(width int, ticket *TicketDetail) string {
 	extras := "0"
 	if m.detail.Extras != nil {
 		extras = fmt.Sprintf("%d/%d/%d/%v", len(m.detail.Extras.Events),
-			len(m.detail.Extras.Sessions), len(m.detail.Extras.Attachments),
+			len(m.detail.Extras.Sessions), len(ticket.Attachments),
 			m.detail.Extras.Diff != nil)
 	}
 	diff := m.detail.DiffPath

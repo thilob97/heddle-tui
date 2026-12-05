@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/thilob97/heddle/internal/subagents"
 )
 
 // detailFakeSource erweitert die Testquelle um Zusatzdaten.
@@ -70,10 +69,9 @@ func richExtras() DetailExtras {
 			},
 			Commits: []DiffCommit{{Hash: "abcdef123456", Short: "abcdef1", Subject: "PDF bauen", Author: "zap"}},
 		},
-		Attachments: []ResolvedAttachment{{Name: "beleg.png", Path: "/tmp/beleg.png", At: 1700, Exists: true}},
-		Sessions: []subagents.Entry{{
+		Sessions: []SubagentEntry{{
 			Ticket: new("T-1"), Agent: "zap", Session: "kasse-1",
-			Subagents: []*subagents.Node{{
+			Subagents: []*SubagentNode{{
 				ID: "s1", Name: "tests", Status: "running", UpdatedAt: now,
 				Summary: new("prüft PDF"),
 			}},

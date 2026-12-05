@@ -19,7 +19,7 @@ Enter
 Sleep 500ms
 Show
 
-Type "heddle tui"
+Type "heddle-tui --from mensch"
 Enter
 Sleep 2500ms
 Screenshot "/work/docs/screenshots/tui-narrow.png"

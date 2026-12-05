@@ -78,6 +78,7 @@ func (t mainTab) label() string {
 type Options struct {
 	Source       Source
 	Executor     Executor
+	Catalog      []CatalogEntry
 	Theme        *Theme
 	PollInterval time.Duration
 	Now          func() time.Time
@@ -147,6 +148,7 @@ type searchPrompt struct {
 type Model struct {
 	source   Source
 	executor Executor
+	catalog  []CatalogEntry
 	keys     KeyMap
 	theme    Theme
 	ctx      context.Context
@@ -222,6 +224,7 @@ func NewModel(opts Options) *Model {
 	m := &Model{
 		source:       opts.Source,
 		executor:     opts.Executor,
+		catalog:      opts.Catalog,
 		keys:         DefaultKeyMap(),
 		theme:        theme,
 		ctx:          ctx,

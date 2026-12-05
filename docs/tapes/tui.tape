@@ -1,6 +1,7 @@
 # Terminal-Oberfläche im LazyGit-Stil: Übersicht, Reiter, Board, Popups,
 # Befehlsprotokoll und Autopilot. scripts/demo.sh legt vorher die Demo-Ablage
-# aus scripts/demo/seed.sh an und baut bin/heddle.
+# aus scripts/demo/seed.sh an und baut heddle sowie das eigenständige
+# heddle-tui.
 
 Set Shell "bash"
 Set FontSize 16
@@ -21,7 +22,7 @@ Enter
 Sleep 500ms
 Show
 
-Type "heddle tui"
+Type "heddle-tui --from mensch"
 Enter
 Sleep 2500ms
 Screenshot "/work/docs/screenshots/tui-inbox.png"

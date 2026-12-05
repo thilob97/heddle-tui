@@ -4,7 +4,6 @@
 package tui
 
 import (
-	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/thilob97/heddle/internal/contract"
 )
 
 const paletteTimeout = 2 * time.Minute
@@ -45,8 +43,8 @@ type pagerState struct {
 	Err    bool
 }
 
-// catalogEntry ist die für die Palette nötige Form von commands.json.
-type catalogEntry struct {
+// CatalogEntry ist die für die Palette nötige Form von commands.json.
+type CatalogEntry struct {
 	Path   []string `json:"path"`
 	Help   string   `json:"help"`
 	Danger bool     `json:"danger"`
@@ -114,20 +112,17 @@ func (m *Model) paletteEntries() []paletteEntry {
 			return tea.Quit
 		}},
 	}
-	var catalog []catalogEntry
-	if err := json.Unmarshal(contract.Catalog(), &catalog); err == nil {
-		for _, entry := range catalog {
-			path := strings.Join(entry.Path, " ")
-			if path == "" {
-				continue
-			}
-			entries = append(entries, paletteEntry{
-				title:   "heddle " + path,
-				hint:    entry.Help,
-				danger:  entry.Danger,
-				command: append([]string{}, entry.Path...),
-			})
+	for _, entry := range m.catalog {
+		path := strings.Join(entry.Path, " ")
+		if path == "" {
+			continue
 		}
+		entries = append(entries, paletteEntry{
+			title:   "heddle " + path,
+			hint:    entry.Help,
+			danger:  entry.Danger,
+			command: append([]string{}, entry.Path...),
+		})
 	}
 	return entries
 }

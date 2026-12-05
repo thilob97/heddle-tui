@@ -1,11 +1,10 @@
 // Zusatzdaten des Ticketdetails: Ereignisse aus `events`, Änderungen aus
-// der Diff-Logik, Subagenten aus dem subagents-Paket und aufgelöste
-// Anhänge. Alles wird in-process gelesen; die Oberfläche schreibt nie.
+// `diff`, Subagenten aus `subagents`. Alles läuft über die heddle-CLI; die
+// Oberfläche schreibt nie.
 package tui
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -14,9 +13,6 @@ import (
 	"runtime"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/thilob97/heddle/internal/index"
-	"github.com/thilob97/heddle/internal/reports"
-	"github.com/thilob97/heddle/internal/subagents"
 )
 
 // DetailExtras bündelt die Daten, die nicht im Ticket-Lesemodell stehen.
@@ -29,57 +25,47 @@ type DetailExtras struct {
 	Diff    *DiffSummary
 	DiffErr error
 
-	Sessions    []subagents.Entry
+	Sessions    []SubagentEntry
 	SessionsErr error
-
-	Attachments []ResolvedAttachment
 }
 
 // EventItem ist eine Zeile der Ereignistabelle.
 type EventItem struct {
-	At     int64
-	Kind   string
-	Ticket string
-	Actor  string
-	Target string
-	Text   string
-	Reason string
+	At     int64  `json:"at"`
+	Kind   string `json:"kind"`
+	Ticket string `json:"ticket"`
+	Actor  string `json:"actor"`
+	Target string `json:"target"`
+	Text   string `json:"text"`
+	Reason string `json:"reason"`
 }
 
-// DiffSummary ist die Zusammenschau aus `diff`.
+// DiffSummary ist die Zusammenschau aus `diff ID --json`.
 type DiffSummary struct {
-	ID        string
-	Base      string
-	Branch    string
-	Head      string
-	MergeBase string
-	Files     []DiffFile
-	Commits   []DiffCommit
+	ID        string       `json:"id"`
+	Base      string       `json:"base"`
+	Branch    string       `json:"branch"`
+	Head      string       `json:"head"`
+	MergeBase string       `json:"merge_base"`
+	Files     []DiffFile   `json:"files"`
+	Commits   []DiffCommit `json:"commits"`
 }
 
 // DiffFile ist eine geänderte Datei.
 type DiffFile struct {
-	Path    string
-	Added   int
-	Deleted int
-	Binary  bool
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Deleted int    `json:"deleted"`
+	Binary  bool   `json:"binary"`
 }
 
 // DiffCommit ist ein Commit des Ticketbranches.
 type DiffCommit struct {
-	Hash    string
-	Short   string
-	Subject string
-	Author  string
-	At      string
-}
-
-// ResolvedAttachment ist ein Anhang mit einem Pfad, der sich öffnen lässt.
-type ResolvedAttachment struct {
-	Name   string
-	Path   string
-	At     int64
-	Exists bool
+	Hash    string `json:"hash"`
+	Short   string `json:"short"`
+	Subject string `json:"subject"`
+	Author  string `json:"author"`
+	At      string `json:"at"`
 }
 
 // extrasLoadedMsg bringt die Zusatzdaten eines Tickets.
@@ -123,116 +109,52 @@ type detailDiffSource interface {
 	LoadDiffFile(ctx context.Context, id, path string) (string, error)
 }
 
-// LoadDetailExtras liest Ereignisse, Änderungen, Subagenten und Anhänge.
-// Fehler einzelner Bereiche bleiben im Ergebnis sichtbar, damit die übrigen
+// LoadDetailExtras liest Ereignisse, Änderungen und Subagenten. Fehler
+// einzelner Bereiche bleiben im Ergebnis sichtbar, damit die übrigen
 // Abschnitte trotzdem erscheinen.
-func (s *StoreSource) LoadDetailExtras(ctx context.Context, id string, now int64) (DetailExtras, error) {
+func (s *CLISource) LoadDetailExtras(ctx context.Context, id string, now int64) (DetailExtras, error) {
 	extras := DetailExtras{ID: id}
 	if err := ctx.Err(); err != nil {
 		return extras, err
 	}
 
-	events, err := s.db.EventRowsForTicket(id, nil)
-	if err != nil {
+	var events []EventItem
+	if err := s.client.JSON(ctx, &events, "events", id, "--json"); err != nil {
 		extras.EventsErr = err
 	} else {
-		extras.Events = make([]EventItem, 0, len(events))
-		for _, row := range events {
-			extras.Events = append(extras.Events, EventItem{
-				At:     nullInt(row.At),
-				Kind:   nullText(row.Kind),
-				Ticket: nullText(row.Ticket),
-				Actor:  nullText(row.Actor),
-				Target: nullText(row.Target),
-				Text:   nullText(row.Text),
-				Reason: nullText(row.Reason),
-			})
-		}
+		extras.Events = events
 	}
 
-	extras.Attachments = s.attachmentsFor(id)
-	extras.Diff, extras.DiffErr = s.diffFor(id)
-	extras.Sessions, extras.SessionsErr = subagents.List(s.db, now, id)
+	var diff DiffSummary
+	if err := s.client.JSON(ctx, &diff, "diff", id, "--json"); err != nil {
+		extras.DiffErr = err
+	} else {
+		extras.Diff = &diff
+	}
+
+	var entries []SubagentEntry
+	if err := s.client.JSON(ctx, &entries, "subagents", id, "--json"); err != nil {
+		extras.SessionsErr = err
+	} else {
+		extras.Sessions = entries
+	}
 	return extras, nil
 }
 
-// LoadDiffFile liest eine Datei aus dem Ticketdiff.
-func (s *StoreSource) LoadDiffFile(ctx context.Context, id, path string) (string, error) {
+// LoadDiffFile liest eine Datei aus dem Ticketdiff über
+// `heddle diff ID --json --file=PATH`.
+func (s *CLISource) LoadDiffFile(ctx context.Context, id, path string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	row, err := s.db.TicketData(id)
-	if err != nil {
+	var payload struct {
+		Path string `json:"path"`
+		Diff string `json:"diff"`
+	}
+	if err := s.client.JSON(ctx, &payload, "diff", id, "--json", "--file="+path); err != nil {
 		return "", err
 	}
-	ticket, err := index.Ticket(row)
-	if err != nil {
-		return "", err
-	}
-	return reports.DiffFileText(ticket, path)
-}
-
-// diffFor baut die Änderungszusammenfassung. Fehlt Repo, Basis oder Branch,
-// bleibt der Fehler sichtbar.
-func (s *StoreSource) diffFor(id string) (*DiffSummary, error) {
-	row, err := s.db.TicketData(id)
-	if err != nil {
-		return nil, err
-	}
-	ticket, err := index.Ticket(row)
-	if err != nil {
-		return nil, err
-	}
-	result, err := reports.DiffTicket(s.db, ticket)
-	if err != nil {
-		return nil, err
-	}
-	summary := &DiffSummary{
-		ID:        result.ID,
-		Base:      result.Base,
-		Branch:    result.Branch,
-		Head:      result.Head,
-		MergeBase: result.MergeBase,
-		Files:     make([]DiffFile, 0, len(result.Files)),
-		Commits:   make([]DiffCommit, 0, len(result.Commits)),
-	}
-	for _, file := range result.Files {
-		summary.Files = append(summary.Files, DiffFile{
-			Path: file.Path, Added: int(file.Added), Deleted: int(file.Deleted),
-			Binary: file.Binary,
-		})
-	}
-	for _, commit := range result.Commits {
-		summary.Commits = append(summary.Commits, DiffCommit{
-			Hash: commit.Hash, Short: commit.Short, Subject: commit.Subject,
-			Author: commit.Author, At: commit.At,
-		})
-	}
-	return summary, nil
-}
-
-// attachmentsFor löst Anhangpfade so auf, dass sie sich öffnen lassen.
-func (s *StoreSource) attachmentsFor(id string) []ResolvedAttachment {
-	models, err := s.db.AttachmentModels(id)
-	if err != nil {
-		return nil
-	}
-	out := make([]ResolvedAttachment, 0, len(models))
-	for _, model := range models {
-		name := model.Name
-		if name == "" {
-			name = "Anhang"
-		}
-		path := model.Path
-		cache := s.db.AttachmentCachePath(id, model.Position, name)
-		if model.HasData || fileExists(cache) {
-			path = cache
-		}
-		out = append(out, ResolvedAttachment{
-			Name: name, Path: path, At: nullInt(model.At), Exists: fileExists(path),
-		})
-	}
-	return out
+	return payload.Diff, nil
 }
 
 // loadExtrasCmd liest die Zusatzdaten, wenn die Quelle sie kennt.
@@ -421,18 +343,4 @@ func (m *Model) changeGate() (seen, total int, open bool) {
 		}
 	}
 	return seen, total, seen >= total
-}
-
-func nullInt(value sql.NullInt64) int64 {
-	if !value.Valid {
-		return 0
-	}
-	return value.Int64
-}
-
-func nullText(value sql.NullString) string {
-	if !value.Valid {
-		return ""
-	}
-	return value.String
 }
