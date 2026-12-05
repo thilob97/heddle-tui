@@ -131,7 +131,7 @@ Ausgabeströme ein und dekodiert JSON typisiert. Ein fehlendes Ticket erkennt
 `ErrTicketNotFound`. Alle übrigen Fehler bleiben sichtbar; die Detailabschnitte
 zeigen Teilfehler getrennt (`EventsErr`, `DiffErr`, `SessionsErr`).
 
-`CLISource` hält keine Datenbankverbindung: `Close` ist leer. Die Einzige
+`CLISource` hält keine Datenbankverbindung: `Close` ist leer. Die einzige
 Verbindung zur Ablage ist der Dateistand für die Änderungserkennung.
 
 ## Gestaltung und Grenzen

@@ -11,6 +11,14 @@ die heddle-Ablage ausschließlich über die heddle-CLI – gelesen wird mit
 
 ![Rundgang durch die Oberfläche](docs/videos/tui.gif)
 
+| Board | Diff |
+| --- | --- |
+| ![Board](docs/screenshots/tui-board.png) | ![Diff](docs/screenshots/tui-diff.png) |
+
+| Kommandopalette | Autopilot |
+| --- | --- |
+| ![Kommandopalette](docs/screenshots/tui-palette.png) | ![Autopilot](docs/screenshots/tui-autopilot.png) |
+
 ## Voraussetzungen
 
 - **heddle ≥ v0.8.0** im PATH oder über `HEDDLE_BIN` bzw. `--heddle` erreichbar.
