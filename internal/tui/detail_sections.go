@@ -445,7 +445,7 @@ func (m *Model) subagentLines(nodes []*SubagentNode, indent string) []string {
 func (m *Model) attachmentsSection(ticket *TicketDetail) []string {
 	lines := []string{}
 	for _, item := range ticket.Attachments {
-		lines = append(lines, m.attachmentLine(item.Name, item.Path, fileExists(item.Path)))
+		lines = append(lines, m.attachmentLine(item.Name, item.Path, fileExists(m.resolveAttachmentPath(item.Path))))
 	}
 	if len(lines) == 0 {
 		return nil
