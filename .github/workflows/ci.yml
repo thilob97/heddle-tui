@@ -63,7 +63,9 @@ jobs:
         run: |
           out="$RUNNER_TEMP/heddle"
           if [ "$RUNNER_OS" = "Windows" ]; then out="$out.exe"; fi
-          go build -o "$out" ./cmd/heddle
+          go build \
+            -ldflags "-X github.com/thilob97/heddle/internal/cli.buildVersion=v0.8.0" \
+            -o "$out" ./cmd/heddle
           echo "HEDDLE_BIN=$out" >> "$GITHUB_ENV"
       - name: Unit- und Integrationstests
         shell: bash
