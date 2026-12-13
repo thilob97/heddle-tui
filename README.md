@@ -1,5 +1,7 @@
 # heddle-tui
 
+<p align="center"><img src="docs/assets/heddle-logo.svg" width="360" alt="heddle: türkiser Pixel-Planet mit Bernstein-Monden"></p>
+
 Terminal-Oberfläche für [heddle](https://github.com/thilob97/heddle): Posteingang, Tickets,
 Board, Diffs und Autopilot in einem LazyGit-artigen Layout. `heddle-tui` öffnet
 die heddle-Ablage ausschließlich über die heddle-CLI – gelesen wird mit
