@@ -4,6 +4,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -168,7 +169,16 @@ func (m *Model) helpLinesForWidth(width int) []string {
 	right := m.helpColumn(sections[half:], columnWidth)
 	rows := maxInt(len(left), len(right))
 	lines := make([]string, 0, rows+2)
-	lines = append(lines, m.theme.Accented().Render(ansi.Truncate(focus, width, "…")), "")
+	lines = append(lines, m.theme.Accented().Render(ansi.Truncate(focus, width, "…")))
+	if info := m.heddleInfo; info.FromJSON {
+		about := "heddle " + info.Version + " · Schema " + strconv.Itoa(info.Schema) +
+			" · Vertrag " + info.ContractShort()
+		if len(info.Features) > 0 {
+			about += " · " + strings.Join(info.Features, ", ")
+		}
+		lines = append(lines, m.theme.Dim().Render(ansi.Truncate(about, width, "…")))
+	}
+	lines = append(lines, "")
 	for row := 0; row < rows; row++ {
 		leftText, rightText := "", ""
 		if row < len(left) {

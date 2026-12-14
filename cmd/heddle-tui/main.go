@@ -56,7 +56,7 @@ func main() {
 	}
 	client := &heddle.Client{Bin: bin}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	versionErr := heddle.EnsureVersion(ctx, client, heddle.MinimumVersion)
+	info, versionErr := heddle.Handshake(ctx, client, heddle.MinimumVersion)
 	cancel()
 	if versionErr != nil {
 		fmt.Fprintf(os.Stderr, "Fehler: %v\n", versionErr)
@@ -78,6 +78,7 @@ func main() {
 		Source:   source,
 		Executor: runner,
 		Catalog:  catalog,
+		Heddle:   info,
 		In:       os.Stdin,
 		Out:      os.Stdout,
 	}); err != nil {

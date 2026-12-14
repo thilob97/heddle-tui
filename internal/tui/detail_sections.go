@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/thilob97/heddle-tui/internal/evidence"
 )
 
 func (m *Model) sectionTitle(text string) string {
@@ -172,6 +174,9 @@ func (m *Model) checksSection(ticket *TicketDetail) []string {
 		}
 		lines = append(lines, line)
 	}
+	if view := evidence.Build(ticket.Evidence, ticket.Status); view != nil && view.Total > 0 {
+		return append(lines, m.criteriaLines(view)...)
+	}
 	if done, total := acceptanceCounts(ticket.Body); total > 0 {
 		color := m.theme.Warning
 		if done == total {
@@ -179,6 +184,52 @@ func (m *Model) checksSection(ticket *TicketDetail) []string {
 		}
 		lines = append(lines, m.theme.Dim().Render("Abnahmekriterien ")+
 			m.theme.Style(color).Bold(true).Render(strconv.Itoa(done)+"/"+strconv.Itoa(total)))
+	}
+	return lines
+}
+
+// criteriaLines zeigt die festgelegten Abnahmekriterien mit Zustand und Beleg.
+func (m *Model) criteriaLines(view *evidence.View) []string {
+	color := m.theme.Warning
+	if view.Acceptable {
+		color = m.theme.Success
+	}
+	head := m.theme.Dim().Render("Abnahmekriterien ") +
+		m.theme.Style(color).Bold(true).Render(strconv.Itoa(view.Met)+"/"+strconv.Itoa(view.Total)+" belegt")
+	if view.Head != "" && !view.Closed {
+		dirty := ""
+		if view.Dirty {
+			dirty = " · geändert"
+		}
+		head += m.theme.Dim().Render("   HEAD " + view.Head + dirty)
+	}
+	if len(view.Confirmable()) > 0 {
+		head += m.theme.Dim().Render("   K bestätigt")
+	}
+	lines := []string{head}
+	textWidth := maxInt(16, m.width/3)
+	for _, row := range view.Rows {
+		mark, style := "✗", m.theme.Bad()
+		switch row.Tone {
+		case "good":
+			mark, style = "✓", m.theme.Good()
+		case "warn":
+			mark, style = "~", m.theme.Warn()
+		}
+		proof := row.Proof
+		if row.Manual {
+			proof = "manuell · " + proof
+		}
+		lines = append(lines, "  "+style.Render(mark)+" "+m.theme.Dim().Render(row.ID)+" "+
+			m.theme.Base().Render(padRightStyled(truncate(oneLine(row.Text), textWidth), textWidth))+" "+
+			style.Bold(true).Render(padRightStyled(row.Word, 8))+" "+m.theme.Dim().Render(proof))
+	}
+	if !view.Closed {
+		style := m.theme.Warn()
+		if view.Acceptable {
+			style = m.theme.Good()
+		}
+		lines = append(lines, "  "+style.Render(view.Summary))
 	}
 	return lines
 }

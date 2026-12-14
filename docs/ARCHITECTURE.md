@@ -11,7 +11,8 @@ der Kommandozeile. Damit bleibt die Ablageformatierung allein bei heddle.
 | --- | --- |
 | `cmd/heddle-tui/main.go` | Flags, heddle finden, Version prüfen, Katalog laden, TUI starten |
 | `internal/heddle/locate.go` | Suchreihenfolge für das heddle-Programm |
-| `internal/heddle/version.go` | `heddle --version` lesen und Mindestfassung prüfen |
+| `internal/heddle/version.go` | Handshake über `heddle version --json` (Fassung, Schema, Vertrags-Hash, Fähigkeiten), Rückfall auf `heddle --version` |
+| `internal/evidence/evidence.go` | Abnahme-Karte (`heddle.evidence/1`) aus `show --json` für Anzeige und Abnahme aufbereiten |
 | `internal/heddle/client.go` | Aufrufe ausführen, Ausgabe und Fehler einsammeln, JSON dekodieren |
 | `internal/tui/model.go` | Wurzelmodell, Fokus der Seitenleisten, Tasten, Laden, Toasts |
 | `internal/tui/data.go` | `Source`-Schnittstelle und `CLISource` (list, inbox, roster, show, config) |

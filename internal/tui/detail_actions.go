@@ -13,6 +13,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+
+	"github.com/thilob97/heddle-tui/internal/evidence"
 )
 
 // overlayKind benennt die Art des Detail-Overlays.
@@ -33,6 +35,9 @@ const (
 	overlayAttachments
 	overlayProposals
 	overlayChecks
+	overlayCriteria
+	overlayCriterionNote
+	overlayAcceptForce
 )
 
 // overlayOption ist eine Zeile in einer Auswahlliste.
@@ -62,6 +67,7 @@ type detailOverlay struct {
 	loading   bool
 	err       error
 	wakeAgent string
+	criterion string
 }
 
 // inputActive meldet, ob das Overlay eine Texteingabe besitzt.
@@ -70,7 +76,8 @@ func (o *detailOverlay) inputActive() bool {
 		return false
 	}
 	switch o.kind {
-	case overlayAssign, overlayWakeText, overlayReject, overlayDrop:
+	case overlayAssign, overlayWakeText, overlayReject, overlayDrop,
+		overlayCriterionNote, overlayAcceptForce:
 		return true
 	}
 	return false
@@ -118,6 +125,9 @@ func (m *Model) handleDetailActionKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case key.Matches(msg, m.keys.DetailChecks):
 		m.openChecksOverlay()
+		return nil, true
+	case key.Matches(msg, m.keys.DetailCriteria):
+		m.openCriteriaOverlay()
 		return nil, true
 	}
 	return nil, false
@@ -364,6 +374,39 @@ func (m *Model) openChecksOverlay() {
 	}
 }
 
+// evidenceView liefert die aufbereitete Abnahme-Karte des offenen Tickets.
+func (m *Model) evidenceView() *evidence.View {
+	if m.detail == nil || m.detail.Ticket == nil {
+		return nil
+	}
+	return evidence.Build(m.detail.Ticket.Evidence, m.detail.Ticket.Status)
+}
+
+// openCriteriaOverlay listet die manuellen Kriterien, die der Mensch auf dem
+// aktuellen HEAD bestätigen kann.
+func (m *Model) openCriteriaOverlay() {
+	view := m.evidenceView()
+	if view == nil || view.Total == 0 {
+		m.setToast("Keine Abnahmekriterien festgelegt", false)
+		return
+	}
+	options := []overlayOption{}
+	for _, row := range view.Confirmable() {
+		options = append(options, overlayOption{
+			label: row.ID + "  " + oneLine(row.Text) + "  (" + row.Word + ")", value: row.ID,
+		})
+	}
+	if len(options) == 0 {
+		m.setToast("Kein manuelles Kriterium zu bestätigen", false)
+		return
+	}
+	m.overlay = &detailOverlay{
+		kind: overlayCriteria, title: "Kriterium bestätigen",
+		subtitle: "j/k wählen · enter weiter · esc zurück",
+		options:  options,
+	}
+}
+
 func proposalLabel(kind string, proposal Proposal) string {
 	label := kind + " " + proposal.ID
 	if proposal.By != "" {
@@ -535,8 +578,27 @@ func (m *Model) activateOverlay() tea.Cmd {
 				strconv.Itoa(total)+"); x öffnet den Diff", true)
 			return nil
 		}
+		if view := m.evidenceView(); view.IsBlocked() {
+			// heddle verweigert die Abnahme; erzwingen nur mit Grund.
+			m.overlay = &detailOverlay{
+				kind: overlayAcceptForce, title: "Trotzdem abnehmen",
+				subtitle: "Nicht belegt: " + strings.Join(view.Blocked, ", ") +
+					" · Grund eingeben · enter abnehmen · esc zurück",
+				input:    m.newOverlayInput("Warum ohne vollständige Belege?", ""),
+				hasInput: true, prOnly: overlay.prOnly,
+			}
+			return nil
+		}
 		m.overlay = nil
 		return m.startAction(AcceptActionWithPR(m.detail.ID, overlay.prOnly))
+	case overlayCriteria:
+		m.overlay = &detailOverlay{
+			kind: overlayCriterionNote, title: "Kriterium " + option.value + " bestätigen",
+			subtitle: "Was wurde geprüft? · enter bestätigen · esc zurück",
+			input:    m.newOverlayInput("Notiz", ""),
+			hasInput: true, criterion: option.value,
+		}
+		return nil
 	case overlayConfirm:
 		if overlay.pending.Label == "" {
 			m.overlay = nil
@@ -595,6 +657,22 @@ func (m *Model) submitOverlayInput() tea.Cmd {
 		}
 		m.overlay = nil
 		return m.startAction(RejectAction(m.detail.ID, text))
+	case overlayCriterionNote:
+		if text == "" {
+			m.setToast("Notiz fehlt", true)
+			return nil
+		}
+		criterion := overlay.criterion
+		m.overlay = nil
+		return m.startAction(CriterionConfirmAction(m.detail.ID, criterion, text))
+	case overlayAcceptForce:
+		if text == "" {
+			m.setToast("Ohne Grund nimmt heddle nicht ab", true)
+			return nil
+		}
+		prOnly := overlay.prOnly
+		m.overlay = nil
+		return m.startAction(AcceptForceAction(m.detail.ID, text, prOnly))
 	case overlayDrop:
 		if text == "" {
 			m.setToast("Grund fehlt", true)
@@ -687,14 +765,22 @@ func (m *Model) acceptOverlayLines(overlay *detailOverlay) []string {
 	if overlay.prOnly {
 		mode = "nur PR (--pr-only)"
 	}
-	return []string{
+	lines := []string{
 		m.theme.Base().Render("Ticket " + m.detail.ID + " abnehmen?"),
 		m.theme.Dim().Render("Modus: ") + m.theme.Base().Render(mode) +
 			m.theme.Dim().Render("   (p wechselt)"),
 		style.Render(note),
-		"",
-		m.theme.Dim().Render("enter bestätigt · esc bricht ab"),
 	}
+	if view := m.evidenceView(); view != nil && view.Total > 0 {
+		if view.IsBlocked() {
+			lines = append(lines, m.theme.Warn().Render("Kriterien nicht belegt: "+
+				strings.Join(view.Blocked, ", ")+" · enter fragt nach einem Grund"))
+		} else {
+			lines = append(lines, m.theme.Good().Render("Abnahmekriterien "+
+				strconv.Itoa(view.Met)+"/"+strconv.Itoa(view.Total)+" belegt"))
+		}
+	}
+	return append(lines, "", m.theme.Dim().Render("enter bestätigt · esc bricht ab"))
 }
 
 func (m *Model) confirmOverlayLines(overlay *detailOverlay) []string {

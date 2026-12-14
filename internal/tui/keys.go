@@ -55,6 +55,7 @@ type KeyMap struct {
 	DetailAttach    key.Binding
 	DetailProposals key.Binding
 	DetailChecks    key.Binding
+	DetailCriteria  key.Binding
 }
 
 // DefaultKeyMap liefert die Belegung.
@@ -227,6 +228,10 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("C"),
 			key.WithHelp("C", "Prüflauf"),
 		),
+		DetailCriteria: key.NewBinding(
+			key.WithKeys("K"),
+			key.WithHelp("K", "Kriterium bestätigen"),
+		),
 	}
 }
 
@@ -255,7 +260,7 @@ func (k KeyMap) HelpSections() []HelpSection {
 			k.DetailVerify, k.DetailDispatch, k.DetailWake,
 			k.DetailAccept, k.DetailDrop, k.DetailDiff,
 			k.DetailAttach, k.DetailProposals, k.DetailChecks,
-			k.Back,
+			k.DetailCriteria, k.Back,
 		}},
 	}
 }
