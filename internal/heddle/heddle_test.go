@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,10 +86,66 @@ func TestEnsureVersionMitErsatzHeddle(t *testing.T) {
 	}
 }
 
-// TestVersionHelperProcess antwortet auf `--version` wie heddle.
+// TestHandshakeLiestVersionJSON prüft den Handshake mit neuem heddle, den
+// Rückfall auf --version und die Ablehnungen.
+func TestHandshakeLiestVersionJSON(t *testing.T) {
+	base := []string{"HEDDLE_VERSION_HELPER=1"}
+	client := &Client{
+		Bin:     os.Args[0],
+		Prefix:  []string{"-test.run=TestVersionHelperProcess", "--"},
+		Timeout: 5 * time.Second,
+	}
+	ctx := context.Background()
+	client.Env = append(os.Environ(), append(base,
+		`HEDDLE_VERSION_JSON={"version":"v0.9.0","schema":6,"contract":"abcdef0123456789","features":["criteria","version_json"]}`)...)
+	info, err := Handshake(ctx, client, MinimumVersion)
+	if err != nil || !info.FromJSON || info.Schema != 6 || !info.Has("criteria") || info.ContractShort() != "abcdef012345" {
+		t.Fatalf("Handshake = %+v, %v", info, err)
+	}
+	client.Env = append(os.Environ(), append(base, `HEDDLE_VERSION_JSON={"version":"devel","features":[]}`)...)
+	if info, err := Handshake(ctx, client, MinimumVersion); err != nil || info.Has("criteria") {
+		t.Fatalf("Entwicklungsstand: %+v, %v", info, err)
+	}
+	client.Env = append(os.Environ(), append(base, `HEDDLE_VERSION_JSON={"version":"v0.7.0","features":[]}`)...)
+	if _, err := Handshake(ctx, client, MinimumVersion); err == nil || !strings.Contains(err.Error(), "heddle tui --install") {
+		t.Fatalf("alte Fassung über JSON: %v", err)
+	}
+	saved := RequiredFeatures
+	RequiredFeatures = []string{"zauberei"}
+	client.Env = append(os.Environ(), append(base, `HEDDLE_VERSION_JSON={"version":"v0.9.0","features":["criteria"]}`)...)
+	_, err = Handshake(ctx, client, MinimumVersion)
+	RequiredFeatures = saved
+	if err == nil || !strings.Contains(err.Error(), "zauberei") {
+		t.Fatalf("fehlende Fähigkeit: %v", err)
+	}
+	// Altes heddle ohne `version --json`: Rückfall auf --version.
+	client.Env = append(os.Environ(), base...)
+	info, err = Handshake(ctx, client, MinimumVersion)
+	if err != nil || info.FromJSON || info.Version != "0.8.0" || info.Has("criteria") {
+		t.Fatalf("Rückfall: %+v, %v", info, err)
+	}
+}
+
+// TestVersionHelperProcess antwortet auf `--version` wie heddle; mit
+// HEDDLE_VERSION_JSON auch auf `version --json`, sonst wie ein altes heddle.
 func TestVersionHelperProcess(t *testing.T) {
 	if os.Getenv("HEDDLE_VERSION_HELPER") != "1" {
 		return
+	}
+	args := os.Args
+	for index, arg := range args {
+		if arg == "--" {
+			args = args[index+1:]
+			break
+		}
+	}
+	if len(args) >= 2 && args[0] == "version" && args[1] == "--json" {
+		if text := os.Getenv("HEDDLE_VERSION_JSON"); text != "" {
+			os.Stdout.WriteString(text + "\n")
+			os.Exit(0)
+		}
+		os.Stderr.WriteString("Fehler: unbekannte Option: --json\n")
+		os.Exit(2)
 	}
 	if text := os.Getenv("HEDDLE_VERSION_TEXT"); text != "" {
 		os.Stdout.WriteString(text + "\n")

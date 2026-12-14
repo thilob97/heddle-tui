@@ -79,3 +79,76 @@ func EnsureVersion(ctx context.Context, client *Client, minimum string) error {
 	}
 	return nil
 }
+
+// RequiredFeatures sind Fähigkeiten aus `heddle version --json`, ohne die
+// heddle-tui nicht startet. Optionale Fähigkeiten (etwa "criteria") prüft die
+// Oberfläche selbst über Info.Has.
+var RequiredFeatures = []string{}
+
+// Info ist das Ergebnis des Handshakes mit heddle.
+type Info struct {
+	Version  string   `json:"version"`
+	Commit   string   `json:"commit"`
+	Schema   int      `json:"schema"`
+	Contract string   `json:"contract"`
+	Features []string `json:"features"`
+	// FromJSON meldet, ob heddle `version --json` kannte.
+	FromJSON bool `json:"-"`
+}
+
+// Has meldet eine Fähigkeit.
+func (i Info) Has(feature string) bool {
+	for _, item := range i.Features {
+		if item == feature {
+			return true
+		}
+	}
+	return false
+}
+
+// ContractShort ist der Vertrags-Hash in Kurzform für Anzeigen.
+func (i Info) ContractShort() string {
+	if len(i.Contract) > 12 {
+		return i.Contract[:12]
+	}
+	return i.Contract
+}
+
+// Handshake fragt `heddle version --json` (Version, Schema, Vertrags-Hash,
+// Fähigkeiten) und prüft Mindestfassung und Pflicht-Fähigkeiten. Ein heddle
+// ohne `version --json` fällt auf `--version` zurück; dann sind keine
+// Fähigkeiten bekannt. Entwicklungsstände ohne Versionsnummer gelten als
+// aktuell, wenn sie den Handshake kennen.
+func Handshake(ctx context.Context, client *Client, minimum string) (Info, error) {
+	var info Info
+	if err := client.JSON(ctx, &info, "version", "--json"); err == nil {
+		info.FromJSON = true
+		if found, ok := ParseVersion(info.Version); ok {
+			want, _ := ParseVersion(minimum)
+			if !found.AtLeast(want) {
+				return info, fmt.Errorf("heddle-tui benötigt heddle ≥ v%s, gefunden ist v%s. "+
+					"Aktualisieren: heddle tui --install bzw. brew upgrade heddle oder "+
+					"https://github.com/thilob97/heddle/releases", minimum, found.Text)
+			}
+		}
+		missing := []string{}
+		for _, feature := range RequiredFeatures {
+			if !info.Has(feature) {
+				missing = append(missing, feature)
+			}
+		}
+		if len(missing) > 0 {
+			return info, fmt.Errorf("heddle %s kennt nicht, was heddle-tui braucht (%s); heddle aktualisieren",
+				info.Version, strings.Join(missing, ", "))
+		}
+		return info, nil
+	}
+	if err := EnsureVersion(ctx, client, minimum); err != nil {
+		return Info{}, err
+	}
+	text, _ := client.Version(ctx)
+	if found, ok := ParseVersion(text); ok {
+		info.Version = found.Text
+	}
+	return info, nil
+}

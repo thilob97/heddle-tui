@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/thilob97/heddle-tui/internal/evidence"
 )
 
 // Index ist das Lesemodell `index`.
@@ -168,6 +170,8 @@ type TicketDetail struct {
 	DecisionProposals []Proposal   `json:"decision_proposals"`
 	Waits             *Waits       `json:"waits"`
 	Stall             *Stall       `json:"stall"`
+	// Evidence ist die Abnahme-Karte (heddle.evidence/1); fehlt bei älterem heddle.
+	Evidence *evidence.Card `json:"evidence"`
 }
 
 // CheckRun ist der letzte Prüflauf.

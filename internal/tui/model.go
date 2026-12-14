@@ -14,6 +14,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/thilob97/heddle-tui/internal/heddle"
 )
 
 // panelKind benennt eine Seitenleiste wie in LazyGit. Die Nummer ist die
@@ -76,9 +78,11 @@ func (t mainTab) label() string {
 
 // Options bestimmt Quellen, Zeitverhalten und Ein-/Ausgabe.
 type Options struct {
-	Source       Source
-	Executor     Executor
-	Catalog      []CatalogEntry
+	Source   Source
+	Executor Executor
+	Catalog  []CatalogEntry
+	// Heddle ist das Ergebnis des Handshakes (heddle version --json).
+	Heddle       heddle.Info
 	Theme        *Theme
 	PollInterval time.Duration
 	Now          func() time.Time
@@ -146,13 +150,14 @@ type searchPrompt struct {
 
 // Model ist das Bubble-Tea-Modell.
 type Model struct {
-	source   Source
-	executor Executor
-	catalog  []CatalogEntry
-	keys     KeyMap
-	theme    Theme
-	ctx      context.Context
-	now      func() time.Time
+	source     Source
+	executor   Executor
+	catalog    []CatalogEntry
+	heddleInfo heddle.Info
+	keys       KeyMap
+	theme      Theme
+	ctx        context.Context
+	now        func() time.Time
 
 	width, height int
 	ready         bool
@@ -225,6 +230,7 @@ func NewModel(opts Options) *Model {
 		source:       opts.Source,
 		executor:     opts.Executor,
 		catalog:      opts.Catalog,
+		heddleInfo:   opts.Heddle,
 		keys:         DefaultKeyMap(),
 		theme:        theme,
 		ctx:          ctx,

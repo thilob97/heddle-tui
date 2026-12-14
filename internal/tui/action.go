@@ -197,6 +197,22 @@ func AcceptActionWithPR(ticket string, prOnly bool) Action {
 	return Action{Args: args, Label: "Abnehmen", Timeout: DefaultLongTimeout}
 }
 
+// AcceptForceAction nimmt trotz unbelegter Abnahmekriterien ab; der Grund
+// steht als accept_forced im Verlauf.
+func AcceptForceAction(ticket, reason string, prOnly bool) Action {
+	action := AcceptActionWithPR(ticket, prOnly)
+	action.Args = append(action.Args, "--force", "--reason", reason)
+	action.Label = "Abnehmen (erzwungen)"
+	return action
+}
+
+// CriterionConfirmAction bestätigt ein manuelles Abnahmekriterium auf dem
+// aktuellen HEAD.
+func CriterionConfirmAction(ticket, criterion, note string) Action {
+	return Action{Args: []string{"criterion", "confirm", ticket, criterion, "--note", note},
+		UseActor: true, Label: "Kriterium bestätigen"}
+}
+
 // RejectAction weist ein Ticket mit Feedback zurück.
 func RejectAction(ticket, feedback string) Action {
 	return Action{Args: []string{"reject", ticket}, Tail: []string{feedback}, Label: "Zurückweisen"}

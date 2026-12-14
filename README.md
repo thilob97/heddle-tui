@@ -95,7 +95,14 @@ heddle-tui [--heddle PFAD] [--from NAME] [--version]
 - `--version` zeigt die Fassung von heddle-tui.
 
 `heddle tui` aus dem heddle-Hauptprogramm startet denselben Stand und reicht
-alle Argumente weiter.
+alle Argumente weiter; `heddle tui --install` installiert oder aktualisiert
+heddle-tui neben heddle.
+
+Beim Start prüft heddle-tui `heddle version --json`: Mindestfassung, Schema,
+Vertrags-Hash und Fähigkeiten (etwa `criteria`). Ein zu altes heddle meldet es
+mit dem Weg zum Update, statt fehlerhafte Ausgaben zu zeigen; ein heddle ohne
+`version --json` prüft es wie bisher über `--version`. Die Hilfe (`?`) zeigt
+Version, Schema und Vertrags-Hash des verbundenen heddle.
 
 ### heddle finden
 
@@ -144,9 +151,13 @@ Im Ticketdetail:
 | `x` | Diff-Betrachter; die Abnahme ist erst frei, wenn jede Datei angesehen wurde |
 | `o` | Anhänge öffnen |
 | `V` / `C` | Vorschläge / letzten Prüflauf ansehen |
+| `K` | manuelles Abnahmekriterium mit Notiz bestätigen |
 
-Die Abnahme (`A`) fragt vorher nach; `p` schaltet zwischen vollständigem Merge
-und reinem PR (`--pr-only`). Jede schreibende Aktion startet die heddle-CLI und
+Das Ticket zeigt festgelegte Abnahmekriterien mit Zustand (erfüllt, offen,
+verfehlt, veraltet) und Beleg aus `heddle show --json`. Die Abnahme (`A`) fragt
+vorher nach; `p` schaltet zwischen vollständigem Merge und reinem PR
+(`--pr-only`). Sind Kriterien nicht belegt, fragt sie nach einem Grund und ruft
+`heddle accept --force --reason`. Jede schreibende Aktion startet die heddle-CLI und
 erscheint danach im Befehlsprotokoll.
 
 ## Wie es liest

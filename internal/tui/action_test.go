@@ -31,6 +31,8 @@ func TestAktionsargumente(t *testing.T) {
 		{"decide propose", DecideAction("propose", "T-1", "X"), "decide propose T-1 --from mira -- X", true},
 		{"lesson", LessonAction("confirm", "T-1", "p1"), "lesson confirm T-1 --from mira -- p1", true},
 		{"autopilot", AutopilotAction("stop"), "autopilot stop", false},
+		{"accept force", AcceptForceAction("T-1", "später", true), "accept T-1 --pr-only --force --reason später", false},
+		{"criterion confirm", CriterionConfirmAction("T-1", "AC-2", "gesehen"), "criterion confirm T-1 AC-2 --note gesehen --from mira", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
